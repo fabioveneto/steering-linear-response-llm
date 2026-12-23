@@ -57,3 +57,22 @@ Second Claude Code session, planning only. Nothing has been executed; GPT-2 has 
 
 - `*-session.txt` is ignored by git. The exported session logs contain text from the circuit repository and go to CTGT as attachments, not into this repository.
 - The script edits of this entry were made by Claude and have not been executed. The first execution is the smoke run, after the reply is sent.
+
+## 2026-12-23 ~12:19 — the three lines as Fabio sends them to CTGT
+
+Fabio's wording, logged verbatim before sending. Still nothing has been executed.
+
+> a. The Jacobian linear-response calculation I use to predict the gain in RNN circuits in my PhD (see repo here https://github.com/comp-neural-circuits/parallel-inhibition-SST ) should also predict how much a steering vector changes a language model's output, up to the strength at which the steering takes effect.
+> b. In GPT-2 small, I add a steering vector to the residual stream at one layer with strength α, predict the change in a logit difference from the Jacobian, and measure it by running the steered model, for 250 items (50 prompts × 5 layers).
+> c. Per item I take the strength at which prediction and measurement first differ by more than 10%, divided by the strength at which the output changes sign, and report the median over all 250 items. I expect about 1 (0.8–1.2), lower at early layers than at late ones because of approximation propagation. Below 1, I narrow the claim: to layers 8 and 10 if their median is at least 1, and otherwise to the direction and small-signal gain of a steer. Because items whose unsteered output is near zero flip trivially, I also report the median over the 125 items with the largest unsteered logit difference.
+
+### What Fabio changed from Claude's draft
+
+- Line a: added the link to the circuit repository, "RNN circuits in my PhD" for "interneuron circuits", and "should also predict" for "also predicts".
+- Line b: dropped "sentiment".
+- Line c: added the reason for the layer trend ("because of approximation propagation"), so the layer prediction is now his own. Dropped the clause on never-flipped items and the sentence quoting the frozen commit.
+
+### Consequences for the report
+
+- The reply does not say how never-flipped items are handled or quote a commit. Both are fixed in commit 0557194 (2026-12-23 12:00:49 +0100), which predates the mail and any run; the report of Jan 4 has to state the never-flipped rule and that commit explicitly.
+- The script is unchanged by this entry.
