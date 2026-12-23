@@ -76,3 +76,24 @@ Fabio's wording, logged verbatim before sending. Still nothing has been executed
 
 - The reply does not say how never-flipped items are handled or quote a commit. Both are fixed in commit 0557194 (2026-12-23 12:00:49 +0100), which predates the mail and any run; the report of Jan 4 has to state the never-flipped rule and that commit explicitly.
 - The script is unchanged by this entry.
+
+## 2026-12-23 ~12:25 — email sent, GPT-2 downloaded, one code fix (no model run yet)
+
+- Fabio confirmed at about 12:21 that the three lines were sent to CTGT. The exact time is the sent-mail timestamp.
+- GPT-2 small downloaded at 12:22 into the Hugging Face cache: revision `607a30d783dfa663caf39e06633721c8d4cfcd7e`, `model.safetensors`. The weights were loaded once to trigger the download; no forward pass was made.
+- Checked: " great" and " terrible" are single tokens (ids 1049 and 7818).
+- **Fix, not a design change.** `model.config._commit_hash` does not exist in transformers 5.27.1, so the run log line with the model revision would have crashed at the end of a run. The revision is now read from the cached snapshot folder (`snapshot_download(MODEL, local_files_only=True)`). Reported numbers are unaffected.
+- From here on Fabio asked for no git commits unless he says so. This entry and the fix are uncommitted. The full run asserts a clean tree, so it needs his go-ahead for a commit first.
+
+## 2026-12-23 ~12:30 — smoke run (2 prompts × layer 2), after the email
+
+- **Second fix, not a design change.** In transformers 5.27.1 a GPT-2 block returns the hidden state as a tensor, not a tuple, so the hook's `assert isinstance(output, tuple)` failed on the first attempt (no output was written). The hook now asserts a tensor and returns `output + add`. The steer is added to the same quantity as before.
+- **Index check, one-off, on the neutral sentence "The sky is":** `hidden_states[l+1]` equals the output of block `l` exactly for l = 0…10. `hidden_states[12]` is the output after the final layer norm in this version, so it differs from block 11's output; the script does not use it (layers ≤ 10).
+- **Smoke run passed** at 12:24:16–12:24:19, including the finite-difference check on the slope. `np.sign(y0) * tensor` works. The "median over layers 8 and 10" is `nan` in smoke mode because only layer 2 is run.
+- Smoke output (in `smoke/`, ignored by git): item 0 at layer 2 has y0 = +1.33 (GPT-2 prefers " great" on a negative prompt), is steered towards negative, and never flips up to alpha = 10; item 1 has ratio 0.84. These two items are also items 0 and 1 of the full run at layer 2, so two of the 250 values were seen before the full run. The design has not been changed after seeing them.
+- Still uncommitted: both fixes and the notes entries from 12:25 on.
+
+## 2026-12-23 ~12:35 — commit for the full run
+
+- Fabio asked for the full run. The script only starts from a clean tree and writes the commit hash into the run log, so the two fixes and the notes are committed here (local only, nothing pushed). I read "start the full run" as covering this one commit, since I had asked about both together.
+- Difference between the frozen design (0557194) and the run commit, in `steering_test.py`: the model revision line and the hook's tensor/tuple handling. No design change.

@@ -23,6 +23,7 @@ from pathlib import Path
 import numpy as np
 import torch
 import transformers
+from huggingface_hub import snapshot_download
 from transformers import GPT2LMHeadModel, GPT2TokenizerFast
 
 HERE = Path(__file__).parent
@@ -140,8 +141,8 @@ alphas = torch.tensor(ALPHAS)
 def readout(ids, layer, add):
     """y for each row of ids, with `add` added to the output of block `layer`."""
     def hook(module, inputs, output):
-        assert isinstance(output, tuple)
-        return (output[0] + add,) + output[1:]
+        assert isinstance(output, torch.Tensor)  # transformers 5: a block returns the hidden state
+        return output + add
     handle = model.transformer.h[layer].register_forward_hook(hook)
     logits = model(ids).logits[:, -1]
     handle.remove()
@@ -210,7 +211,7 @@ log = [
     f"start   {start}",
     f"end     {datetime.now().astimezone().isoformat(timespec='seconds')}",
     f"commit  {commit}",
-    f"model   {MODEL} @ {model.config._commit_hash}",
+    f"model   {MODEL} @ {Path(snapshot_download(MODEL, local_files_only=True)).name}",
     f"torch {torch.__version__}, transformers {transformers.__version__}, python {sys.version.split()[0]}",
     f"items {len(rows)}, never flipped (ratio is an upper bound) {sum(not r['flipped'] for r in rows)}, "
     f"lin_never_off (ratio is a lower bound) {sum(r['lin_never_off'] for r in rows)}",
