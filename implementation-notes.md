@@ -306,3 +306,7 @@ Consequences:
 - Files moved with plain `mv`, nothing staged. Git shows the old paths as deleted and the new ones as untracked until they are added.
 - `.gitignore`: `smoke/` and `smoke_split/` added (the smoke modes write there).
 - Checked after the move: `check_last_layer.py` (its csv is byte-identical), the smoke modes of `steering_test.py`, `nonlinearity_split.py` and `swap_split.py`, both notebooks from a fresh kernel (0 errors, 12 and 4 figures). `swap_test.py` was only parsed, not rerun (4 minutes, and it would overwrite the run log of `results/swap/`).
+
+## 2026-12-28 ~14:50 — README.md added
+
+- Written for the public repository: the test, the pre-registered prediction against the result, the four post-hoc findings, the folder contents and the commands. It names the two commits (`0557194` frozen design, `6326b1f` run) and says that the layout at the run commit was flat. No names of people and nothing about the application.
