@@ -5,3 +5,4 @@ email-draft.md
 smoke/
 smoke_split/
 .DS_Store
+.gitignore
