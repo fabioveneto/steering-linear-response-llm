@@ -1,0 +1,21 @@
+start   2026-12-28T11:45:10+01:00
+end     2026-12-28T11:50:32+01:00
+commit  6326b1f5b971d6881bf978401a81379f5300852e + uncommitted changes (exploratory run)
+model   gpt2 @ 607a30d783dfa663caf39e06633721c8d4cfcd7e
+torch 2.16.0, transformers 5.27.1, python 3.11.18
+items 600, never flipped (ratio is an upper bound) 57, lin_never_off (ratio is a lower bound) 0
+median alpha_lin/alpha_flip over all items: 0.4125
+median over layers 8 and 10: 1.4251
+median over the half of the items with the largest |y0|: 0.1866
+  layer 0: median 0.0121
+  layer 1: median 0.0702
+  layer 2: median 0.0131
+  layer 3: median 0.1194
+  layer 4: median 0.2031
+  layer 5: median 0.1309
+  layer 6: median 0.0121
+  layer 7: median 0.5401
+  layer 8: median 0.8377
+  layer 9: median 1.4251
+  layer 10: median 2.4245
+  layer 11: median 22.2769

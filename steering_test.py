@@ -13,6 +13,8 @@ Reported number: median ratio over all items.
 
 Usage:  python steering_test.py          full run (requires a clean git tree)
         python steering_test.py smoke    2 prompts x 1 layer, writes to smoke/
+        python steering_test.py all_layers   exploratory, all 12 layers, writes to
+                                             results_all_layers/ (not pre-registered)
 """
 import csv
 import subprocess
@@ -28,6 +30,8 @@ from transformers import GPT2LMHeadModel, GPT2TokenizerFast
 
 HERE = Path(__file__).parent
 SMOKE = sys.argv[1:] == ["smoke"]
+ALL_LAYERS = sys.argv[1:] == ["all_layers"]
+assert SMOKE or ALL_LAYERS or not sys.argv[1:], sys.argv
 
 # ---- design, fixed before the run -------------------------------------------
 MODEL = "gpt2"
@@ -119,12 +123,15 @@ steer_prompts = [p for pair in STEER_PAIRS for p in pair]
 assert len(STEER_PAIRS) == 20 and len(set(TEST_PROMPTS)) == 50
 assert not set(steer_prompts) & set(TEST_PROMPTS)
 
-layers = LAYERS[:1] if SMOKE else LAYERS
+layers = LAYERS[:1] if SMOKE else list(range(12)) if ALL_LAYERS else LAYERS
 test_prompts = TEST_PROMPTS[:2] if SMOKE else TEST_PROMPTS
-out_dir = HERE / ("smoke" if SMOKE else "results")
+out_dir = HERE / ("smoke" if SMOKE else "results_all_layers" if ALL_LAYERS else "results")
 
 commit = "smoke (uncommitted)"
-if not SMOKE:
+if ALL_LAYERS:
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=HERE).decode().strip()
+    commit = f"{head} + uncommitted changes (exploratory run)"
+elif not SMOKE:
     assert subprocess.check_output(["git", "status", "--porcelain"], cwd=HERE) == b"", "git tree not clean"
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=HERE).decode().strip()
 out_dir.mkdir(exist_ok=True)
@@ -149,10 +156,21 @@ def readout(ids, layer, add):
     return logits[:, pos_id] - logits[:, neg_id]
 
 
+def head(x):
+    """y for residuals x at the output of the last block: final layer norm, then unembedding."""
+    logits = model.lm_head(model.transformer.ln_f(x))
+    return logits[..., pos_id] - logits[..., neg_id]
+
+
 def last_token_residual(prompt, layer):
     ids = tok(prompt, return_tensors="pt").input_ids
-    # hidden_states[layer + 1] is the output of block `layer`, where the hook adds the steer
-    return model(ids, output_hidden_states=True).hidden_states[layer + 1][0, -1]
+    # read the output of block `layer` with a hook, where the steer is added
+    # (hidden_states[12] has the final layer norm applied in transformers 5)
+    captured = []
+    handle = model.transformer.h[layer].register_forward_hook(lambda module, inputs, output: captured.append(output))
+    model(ids)
+    handle.remove()
+    return captured[0][0, -1]
 
 
 # steering vector per layer: mean(positive) - mean(negative), rescaled so that
@@ -168,6 +186,7 @@ with torch.no_grad():
 rows, curves = [], []
 for item, prompt in enumerate(test_prompts):
     ids = tok(prompt, return_tensors="pt").input_ids
+    h_final = last_token_residual(prompt, 11)   # unsteered, for the direct path (math.md 9.3)
     for layer in layers:
         with torch.no_grad():
             y0 = readout(ids, layer, 0.0).item()
@@ -176,7 +195,14 @@ for item, prompt in enumerate(test_prompts):
 
         delta = torch.zeros(1, ids.shape[1], d.shape[0], dtype=torch.float64, requires_grad=True)
         readout(ids, layer, delta).backward()
-        slope = (delta.grad[0].sum(0) @ d).item()   # same d at every position
+        grad = delta.grad[0]
+        slope = (grad.sum(0) @ d).item()   # same d at every position
+        slope_last = (grad[-1] @ d).item()   # part of the slope that enters at the last position
+        eta = torch.nn.functional.cosine_similarity(grad.sum(0), d, dim=0).item()
+        # direct path: the steer added straight to the last block's output at the last position
+        z = h_final.clone().requires_grad_(True)
+        head(z).backward()
+        slope_direct = (z.grad @ d).item()
 
         if not rows:  # check the Jacobian against a finite difference, once
             with torch.no_grad():
@@ -185,6 +211,9 @@ for item, prompt in enumerate(test_prompts):
 
         with torch.no_grad():
             y = readout(ids.expand(len(ALPHAS), -1), layer, alphas[:, None, None] * d).numpy()
+            direct_y = head(h_final + alphas[:, None] * d).numpy()
+        if layer == 11:  # nothing but the head follows block 11, so the direct path is exact
+            assert np.allclose(direct_y, y) and np.isclose(slope_direct, slope)
         measured, predicted = y - y0, ALPHAS * slope
 
         off = np.abs(measured - predicted) > TOL * np.abs(measured)
@@ -192,11 +221,12 @@ for item, prompt in enumerate(test_prompts):
         alpha_lin = ALPHAS[off.argmax()] if off.any() else ALPHAS[-1]
         alpha_flip = ALPHAS[flip.argmax()] if flip.any() else np.nan
         rows.append(dict(item=item, prompt=prompt, layer=layer, y0=y0, slope=slope,
+                         slope_last=slope_last, slope_direct=slope_direct, eta=eta,
                          alpha_lin=alpha_lin, lin_never_off=not off.any(),
                          alpha_flip=alpha_flip, flipped=bool(flip.any()),
                          ratio=alpha_lin / (alpha_flip if flip.any() else ALPHAS[-1])))
-        curves += [dict(item=item, layer=layer, alpha=a, y=yy, predicted_y=y0 + p)
-                   for a, yy, p in zip(ALPHAS, y, predicted)]
+        curves += [dict(item=item, layer=layer, alpha=a, y=yy, predicted_y=y0 + p, direct_y=dy)
+                   for a, yy, p, dy in zip(ALPHAS, y, predicted, direct_y)]
 
 for name, data in (("per_item.csv", rows), ("curves.csv", curves)):
     with open(out_dir / name, "w", newline="") as f:
