@@ -9,7 +9,7 @@ norm's eps kept):
 with h the last-token output of block 11, x~ = x - mean(x), u = w * gamma,
 b = w . beta, and w the difference of the two unembedding rows.
 
-Compares this with results_all_layers/ (curves and slopes measured by
+Compares this with results/all_layers/ (curves and slopes measured by
 steering_test.py). Usage: python check_last_layer.py
 """
 import ast
@@ -21,6 +21,7 @@ import torch
 from transformers import GPT2LMHeadModel, GPT2TokenizerFast
 
 HERE = Path(__file__).parent
+ROOT = HERE.parent   # results/ is next to scripts/
 LAYER = 11
 
 # the prompt lists and tokens, read from steering_test.py without running it
@@ -63,8 +64,8 @@ def closed_form(h, d, alpha):
     return y, slope
 
 
-items = [r for r in csv.DictReader(open(HERE / "results_all_layers" / "per_item.csv")) if int(r["layer"]) == LAYER]
-curves = [r for r in csv.DictReader(open(HERE / "results_all_layers" / "curves.csv")) if int(r["layer"]) == LAYER]
+items = [r for r in csv.DictReader(open(ROOT / "results/all_layers" / "per_item.csv")) if int(r["layer"]) == LAYER]
+curves = [r for r in csv.DictReader(open(ROOT / "results/all_layers" / "curves.csv")) if int(r["layer"]) == LAYER]
 assert len(items) == 50 and len(curves) == 50 * 40
 
 rows = []
@@ -88,7 +89,7 @@ for r in items:
         r=float(np.linalg.norm(dt) / np.linalg.norm(ht)),
         ratio=float(r["ratio"])))
 
-with open(HERE / "results_all_layers" / "check_last_layer.csv", "w", newline="") as f:
+with open(ROOT / "results/all_layers" / "check_last_layer.csv", "w", newline="") as f:
     wr = csv.DictWriter(f, fieldnames=rows[0].keys())
     wr.writeheader()
     wr.writerows(rows)

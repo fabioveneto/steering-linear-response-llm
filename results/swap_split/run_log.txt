@@ -1,0 +1,16 @@
+start   2026-12-28T13:53:03+01:00
+end     2026-12-28T14:04:16+01:00
+items 550 = 50 sentences x 11 layers
+fully linearised network against y0 + alpha*slope, worst relative difference: 3.43e-05
+median relative error at the full swap (share of sentences with the sign of the swapped readout right):
+  layer  0: all linear 1.223, only layer_norm nonlinear 1.570 (0.38), only attention nonlinear 1.035 (0.56), only mlp nonlinear 1.481 (0.44)
+  layer  1: all linear 1.458, only layer_norm nonlinear 1.768 (0.40), only attention nonlinear 1.337 (0.62), only mlp nonlinear 1.277 (0.48)
+  layer  2: all linear 1.613, only layer_norm nonlinear 1.798 (0.42), only attention nonlinear 1.891 (0.62), only mlp nonlinear 1.325 (0.52)
+  layer  3: all linear 1.569, only layer_norm nonlinear 1.752 (0.44), only attention nonlinear 1.799 (0.68), only mlp nonlinear 1.358 (0.46)
+  layer  4: all linear 1.613, only layer_norm nonlinear 1.625 (0.52), only attention nonlinear 1.283 (0.76), only mlp nonlinear 1.457 (0.44)
+  layer  5: all linear 1.631, only layer_norm nonlinear 1.746 (0.50), only attention nonlinear 1.603 (0.72), only mlp nonlinear 1.432 (0.46)
+  layer  6: all linear 1.768, only layer_norm nonlinear 1.693 (0.54), only attention nonlinear 1.086 (0.72), only mlp nonlinear 1.622 (0.44)
+  layer  7: all linear 1.634, only layer_norm nonlinear 1.594 (0.52), only attention nonlinear 0.703 (0.74), only mlp nonlinear 1.735 (0.40)
+  layer  8: all linear 1.902, only layer_norm nonlinear 1.957 (0.36), only attention nonlinear 0.558 (0.82), only mlp nonlinear 1.747 (0.34)
+  layer  9: all linear 1.864, only layer_norm nonlinear 2.314 (0.40), only attention nonlinear 0.478 (0.86), only mlp nonlinear 2.076 (0.34)
+  layer 10: all linear 1.368, only layer_norm nonlinear 1.417 (0.46), only attention nonlinear 0.132 (0.92), only mlp nonlinear 1.366 (0.46)

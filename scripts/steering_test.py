@@ -11,10 +11,10 @@ Per item (test prompt x layer):
               alpha_lin / max(grid), which is an upper bound on its ratio
 Reported number: median ratio over all items.
 
-Usage:  python steering_test.py          full run (requires a clean git tree)
+Usage:  python steering_test.py          full run (requires a clean git tree), writes to results/pre_registered/
         python steering_test.py smoke    2 prompts x 1 layer, writes to smoke/
         python steering_test.py all_layers   exploratory, all 12 layers, writes to
-                                             results_all_layers/ (not pre-registered)
+                                             results/all_layers/ (not pre-registered)
 """
 import csv
 import subprocess
@@ -29,6 +29,7 @@ from huggingface_hub import snapshot_download
 from transformers import GPT2LMHeadModel, GPT2TokenizerFast
 
 HERE = Path(__file__).parent
+ROOT = HERE.parent   # results/ is next to scripts/
 SMOKE = sys.argv[1:] == ["smoke"]
 ALL_LAYERS = sys.argv[1:] == ["all_layers"]
 assert SMOKE or ALL_LAYERS or not sys.argv[1:], sys.argv
@@ -125,7 +126,7 @@ assert not set(steer_prompts) & set(TEST_PROMPTS)
 
 layers = LAYERS[:1] if SMOKE else list(range(12)) if ALL_LAYERS else LAYERS
 test_prompts = TEST_PROMPTS[:2] if SMOKE else TEST_PROMPTS
-out_dir = HERE / ("smoke" if SMOKE else "results_all_layers" if ALL_LAYERS else "results")
+out_dir = ROOT / ("smoke" if SMOKE else "results/all_layers" if ALL_LAYERS else "results/pre_registered")
 
 commit = "smoke (uncommitted)"
 if ALL_LAYERS:

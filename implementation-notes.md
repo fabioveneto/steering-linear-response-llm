@@ -194,3 +194,115 @@ Fabio said to continue without the commit and that he will push later. Still not
 
 - New section 12 in `math.md` (post-hoc): the two strengths per layer group, the test of the section 7 estimate, H1 (not supported), the alignment observation written as a formula (linear flip strength inversely proportional to the cosine between readout gradient and steer), the three flip predictors, and what is open. The old section 12 is now 13. H1 in section 9.3 carries a pointer to its result.
 - Derived there and checked against the data: at layer 11, with the steer orthogonal to the residual, the third-order term limits linear response at alpha_lin ≈ sqrt(2·tol)/r = 0.42 for every item; the measured median is 0.49, the next grid value above.
+
+## 2026-12-28 ~12:17 — design of `swap_test.py`, written before it runs
+
+Exploratory, outside the pre-registration with CTGT. Question (Fabio): does the per-prompt Jacobian of the last blocks also map a natural perturbation, a swap of two tokens, onto the output? If yes at the last layers, a second step replaces one random token.
+
+Choices, all fixed before the first run (each moves the reported numbers):
+
+- **Perturbation (Fabio's choice):** at layer L, the difference between the block-L outputs of the swapped and the original sentence, at all positions. Interpolating it from 0 to 1 goes from the original to exactly the swapped readout. This differs from math.md section 11, which interpolated the token embeddings at the input.
+- **Primary number:** relative error of the linear prediction of the readout change at the full swap (alpha = 1), median over items, per layer.
+- **Gate for the random-replacement step (Fabio's choice):** median error ≤ 10% at layer 10 and at layer 11.
+- **Sentences:** 10 templates × 5 name pairs = 50 items, drafted by Claude, not tuned against the model. Every template starts with a lead-in word so that both names have a leading space and the swap of the two token ids is a proper sentence. 8 templates expect the second name, 2 expect the first.
+- **Readout:** logit(expected name) − logit(other name) on the original sentence.
+- **Grid:** the first 27 values of the steering grid, 0.01 to 1.
+- **Items GPT-2 gets wrong** (readout not positive before and negative after) stay in the error statistics; they are counted in the log.
+- Not done: the 2×2 interaction of math.md 11.3, and the embedding input as an extra layer.
+
+**My expectation before the run:** the gate fails. Layer 11 borderline (10–30% error), layer 10 worse, earlier layers far off. Reason: at layer 11 the closed form limits linear response to a perturbation of about 0.45 of the residual norm, and two different sentences may differ by that much at the last token. Fabio has not stated an expectation.
+
+## 2026-12-28 ~12:28 — swap test: run, result, gate
+
+- **Run:** `python swap_test.py`, 2026-12-28 12:17–12:21 and a second run after one addition (below); HEAD d082aed (Fabio's commit of 12:16) plus uncommitted changes. Output in `results_swap/` (600 rows, 16,200 curve points). All assertions passed: single-token names, exactly two positions differ, the full patch reproduces the swapped sentence at every layer for every item, and at layer 11 the curve equals the closed form at the last token.
+- **Gate: FAILED.** Median relative error at the full swap: 1.6% at layer 11, 137% at layer 10 (and 122–190% at layers 0–9). The random-replacement step is therefore not run, as agreed.
+- **My prediction was wrong in both directions:** I expected 10–30% at layer 11 and "worse" at layer 10. Layer 11 is far better, because the swap changes the last-token residual by only 7% of its norm there, well inside the closed form's linear range. Layer 10 is far worse.
+- **Added after the first run, to find out why** (not in the plan; earlier columns are identical in the rerun): `dy_last` and `dy_rest`, the measured change at alpha = 1 when the perturbation is applied at the last token only or at all other tokens only, and `size_swapped`, the relative size of the change at the two swapped tokens.
+- **Finding:** the linear map works for the part of the swap at the last token at every layer (size 0.5–10% of the residual, median error 1–13%, rank correlation with the measured change 0.98–1.00) and has no predictive value for the part at the swapped tokens (size 33–77%, median error above 100% at every layer). Up to layer 7 the readout changes only through the swapped tokens; at layer 11 only through the last token. So the failure is a matter of perturbation size per position, not of depth as such.
+- **Limits:** GPT-2 does the task (readout positive before, negative after) for 23 of 50 sentences; the median change of the readout is 0.79 logits. Distance between names is confounded with the template.
+- `analysis_swap.ipynb`: new, executed, 7 figures and a findings section.
+- A choice in the notebook that moves numbers: the errors of the two parts are relative to each part's own measured change; for the other-token part at layer 11 that change is zero and the error is left out.
+
+## 2026-12-28 ~13:28 — design of `nonlinearity_split.py`, before it runs
+
+Question (Fabio): which part of the network makes linear theory fail in the middle layers, the layer norms, the attention or the MLPs? This is the split of math.md section 10. Exploratory.
+
+- **Method:** for a steer at layer L, every module after L belongs to one of three kinds: layer norm (ln_1 and ln_2 of each later block, and ln_f), attention (the attention module after its layer norm: softmax and the product of pattern and values), MLP (the GELU). A module is *linearised* by replacing it with its first-order expansion around its unsteered input, f(x0) + J·(x − x0). The steered model is then run three times, each time with one kind left nonlinear and the other two linearised. The remainder of each run against the same linear prediction, y0 + alpha·s, is the nonlinearity that this kind alone produces.
+- **Why linearise and not freeze** (the usual choice, e.g. freezing attention patterns or layer-norm scales): freezing changes the slope as well, so each variant would have its own linear prediction. Linearising keeps the slope s identical in all variants, and at second order the three remainders add up to the real one (math.md section 10).
+- **The Jacobian-vector product is taken by a finite difference** with step 1e-6 in float64: J·dx ≈ (f(x0 + 1e-6·dx) − f(x0)) / 1e-6. Chosen over forward-mode autodiff because it needs only forward calls of the unchanged modules.
+- **Checks:** with all three kinds linearised the readout must equal y0 + alpha·s (run for the first 3 prompts at every layer); the sum of the three curvature shares should be close to 1 (reported, not asserted).
+- **Reported per item and kind:** the share of the real remainder at alpha = 0.01 (the curvature share), and alpha_lin for that kind alone (first grid strength where its remainder exceeds 10% of its own change), on the grid cut at alpha = 1 to save time.
+- **Data:** the same 50 prompts and steering vectors, layers 0–10 (at layer 11 only the final layer norm follows). y0, the slope and the real curve are read from `results_all_layers/`; the script asserts that its own y0 matches.
+- I have no firm expectation. From the closed form, the layer norm should account for everything at layer 10 except block 11; for the middle layers I would guess attention, since the steer is added at all positions and changes what the last token attends to. Written before the run.
+
+## 2026-12-28 ~13:40 — nonlinearity split: result
+
+- **Run:** `python nonlinearity_split.py`, 2026-12-28 13:28–13:39, 550 items (50 prompts × layers 0–10), output in `results_split/` (1,650 rows, 44,550 curve points). Uncommitted.
+- **Checks:** the fully linearised network equals y0 + alpha·s (worst relative difference 5.7e-5 over 3 prompts × 11 layers); the script's y0 matches `results_all_layers/` for every item; the three curvature shares add up to 1 in the median of every layer (0.995–1.002). For single items the sum ranges from −2.2 to 1.6; these are items whose real remainder at alpha = 0.01 is close to zero, so the ratio is unstable.
+- **Result: the MLPs.** Median share of the second-order remainder per layer: MLP 0.88–1.05, layer norm −0.02 to +0.19, attention −0.17 to +0.04. With only the MLPs nonlinear, linear theory stops at the same strength as in the real model at every layer (within one grid step). With only layer norm nonlinear it would hold to 0.24–0.59, with only attention to 0.12–0.59.
+- The MLP-only model stays within 2–7% of the real change at alpha = 0.1 at every layer, and reproduces whether the output flips by alpha = 1 for 94–100% of items at layers 0–2 and 5–10. So the turning back of the early-layer responses is mostly an MLP effect as well.
+- **My guess before the run (attention) was wrong.**
+- **What "MLP" means here:** the GELU of all MLPs after the steered layer, with their inputs (through a linearised ln_2) linear in the steer. Not separated: which blocks.
+- **Limits:** one concept, one readout, a steer added at all positions. The grid is cut at alpha = 1.
+- `analysis.ipynb` has a new section 7 (three figures, 21 in total). `math.md` section 10 carries the result.
+
+## 2026-12-28 ~13:52 — design of `swap_split.py`, before it runs
+
+Question (Fabio): if attention and layer norm are replaced by their linear expansions and the MLPs are kept, how well is the swapped output reproduced? Exploratory.
+
+- Same 50 swap sentences, same perturbation (the difference of block-L outputs between swapped and original sentence, all positions), same grid up to alpha = 1, layers 0–10.
+- Three variants as in `nonlinearity_split.py`: one kind left nonlinear, the other two linearised around the original sentence. "MLP kept" is the hybrid Fabio asks about; the other two are run for comparison.
+- **Number reported:** relative error of each variant at the full swap, |y_variant(1) − y_swapped| / |y_swapped − y_original|, median per layer, next to the 122–190% of full linear theory.
+- y0, the swapped readout, the slope and the real curve are read from `results_swap/`; the script asserts that its own y0 matches. Check: with all three kinds linearised the curve equals the linear prediction (first 3 sentences, all layers).
+- The three helper functions are copied from `nonlinearity_split.py`, which cannot be imported because it runs on import. The readout tokens differ per sentence, so they are passed as arguments here.
+- **My expectation before the run:** the hybrid improves on full linear theory but still fails at layers 0–8 (error above 50%), because linearised attention and layer norm are themselves only good up to 0.1–0.6 of the residual norm and the swap changes the swapped tokens by 0.33–0.77. Possibly usable at layers 9–10.
+
+## 2026-12-28 ~14:05 — swap split: result
+
+- **Run:** `python swap_split.py`, 2026-12-28 13:53–14:04, 550 items (50 sentences × layers 0–10), output in `results_swap_split/` (1,650 rows, 44,550 curve points). Uncommitted.
+- **Checks:** fully linearised network equals the linear prediction (worst relative difference 3.4e-5, 3 sentences × 11 layers); y0 matches `results_swap/` for every item; the last grid point is alpha = 1 and the real curve there equals the swapped readout.
+- **Result: the hybrid Fabio asked about (MLPs kept, attention and layer norm linearised) does not reproduce the swap.** Median error at the full swap 128–208% at layers 0–10, against 122–190% for full linear theory; sign right for 34–52%.
+- **Keeping attention instead helps at late layers:** median error 70%, 56%, 48%, 13% at layers 7, 8, 9, 10; rank correlation of predicted and measured change 0.85–0.96 there; sign right 74–92%. Above 100% at layers 0–6. Within 10% for only 36% of sentences at layer 10.
+- Keeping layer norm alone: 142–231%, no better than full linear theory.
+- **My expectation was wrong in one respect:** I expected the hybrid to improve on full linear theory. It does not.
+- Reading: the steer and the swap are limited by different modules. A steer adds the same small vector at all positions (attention patterns barely move; the GELU operating point shifts). A swap exchanges the content of two positions, so the last token must attend differently.
+- Not tested: attention and MLPs both kept with only layer norm linearised.
+- `analysis_swap.ipynb` has a new section 7 (one figure and a table).
+
+## 2026-12-28 ~14:11 — clean-up of notebooks and math.md (Fabio's request)
+
+Fabio asked to remove what is not needed for the summary of the findings. What I cut was my choice; nothing changes any number.
+
+- **`analysis.ipynb`: 52 → 31 cells, 21 → 12 figures.** Removed: the bar chart of items with ratio ≥ 1, the table of median error at three strengths, "all items on one scale", prompt-by-layer heat map, rank correlation of prompts between layers, the two steer-direction views, "when does the linear prediction of the flip work", "does the direct-path curve stay valid for longer", the dimensionless nonlinearity N and its table, the H1 scatter. Kept: ratio per layer, the two strengths, one item per layer, relative error, ratio against |y0|, flip prediction (figure and table), decompositions of the slope, the module split (three figures). One findings section at the end, rewritten to refer only to what is shown.
+- **`analysis_swap.ipynb`: 20 → 11 cells, 8 → 4 figures.** Removed: predicted against measured, interpolation curves, error against size, distance between the names. Kept: the gate plot, the split by position (two figures), the module split.
+- Both notebooks were edited directly and re-executed from a fresh kernel (0 errors). The generator scripts in the session's temporary folder are no longer the source. Copies of the full notebooks are in that folder (`analysis.full.ipynb`, `analysis_swap.full.ipynb`); it is deleted with the session.
+- Numbers that now have no plot: distance between names against error (rank correlation +0.07 to +0.31 at layers 0–10, confounded with template); steer direction at early layers (kept as an open point in math.md 12.5).
+- **`math.md`:** sections 1–8 unchanged except the opening paragraph. Sections 9–13 rewritten in place with the same section numbers (scripts and notebooks refer to them): removed the swap design that was never run (interpolation at the embeddings, the 2×2 interaction term, the expectation paragraph), the "not yet computed" labels and the hypothesis H1 as a separate block (now two sentences in 9.4); results moved next to the definitions they belong to; new summary 12.4.
+- Deleted `smoke_split/` (scratch output of the two split scripts) and its .gitignore line. Kept all scripts and all results folders: each one produces or holds numbers that are reported.
+
+## 2026-12-28 ~14:15 — clean-up of results folders (Fabio's request)
+
+Rule I applied: a file stays if a script or notebook reads it, or if it holds a number that is reported.
+
+- **Deleted `results_swap_split/curves.csv`** (4 MB, 44,550 rows): nothing reads it; the reported errors are in `per_item.csv`. `swap_split.py` no longer writes it (checked with its smoke mode: same two layers, same numbers as before).
+- **Deleted `smoke/`**, the output of the smoke run of 2026-12-23 (2 prompts × layer 2; start 12:24:16, end 12:24:19 +01:00, after the email and before the full run; item 0 never flipped, item 1 ratio 0.84). It was never tracked by git, so this entry is the remaining record. Its line in `.gitignore` is removed; `python steering_test.py smoke` writes the folder again, so do not commit it.
+- **Kept:** `results/` (pre-registered run), `results_all_layers/` (read by `analysis.ipynb`, `check_last_layer.py`, `nonlinearity_split.py`), `results_split/` (read by `analysis.ipynb`, curves included, for section 6.3), `results_swap/` (read by `analysis_swap.ipynb` and `swap_split.py`), `results_swap_split/per_item.csv` and its log, `check_last_layer.py` with its csv (the closed-form check quoted in math.md 12.2).
+- Not mine: `.gitignore` has a line `implementation-notes.md` that I did not add. The file is tracked, so the line has no effect at present.
+
+## 2026-12-28 ~14:19 — files moved into folders (Fabio's request)
+
+Fabio asked to distribute the files over folders without naming a layout. I chose:
+
+- `scripts/`: `steering_test.py`, `check_last_layer.py`, `nonlinearity_split.py`, `swap_test.py`, `swap_split.py`.
+- `notebooks/`: `analysis.ipynb`, `analysis_swap.ipynb`.
+- `results/`: `pre_registered/` (was `results/`), `all_layers/` (was `results_all_layers/`), `split/` (`results_split/`), `swap/` (`results_swap/`), `swap_split/` (`results_swap_split/`).
+- Top folder: `math.md`, `implementation-notes.md`, and the two files git ignores (`email-draft.md`, the pre-session log).
+
+Consequences:
+- Each script has a new line `ROOT = HERE.parent` and reads and writes results under `ROOT`. The pre-registered mode of `steering_test.py` now writes to `results/pre_registered/`. Nothing else in the scripts changed.
+- The notebooks read `../results/...`, so they must run with `notebooks/` as working folder (the VS Code default).
+- **At the run commit 6326b1f the layout is the old one** (`steering_test.py` and `results/` in the top folder). The email draft says so.
+- Earlier entries in this file use the old names; I did not edit them.
+- Files moved with plain `mv`, nothing staged. Git shows the old paths as deleted and the new ones as untracked until they are added.
+- `.gitignore`: `smoke/` and `smoke_split/` added (the smoke modes write there).
+- Checked after the move: `check_last_layer.py` (its csv is byte-identical), the smoke modes of `steering_test.py`, `nonlinearity_split.py` and `swap_split.py`, both notebooks from a fresh kernel (0 errors, 12 and 4 figures). `swap_test.py` was only parsed, not rerun (4 minutes, and it would overwrite the run log of `results/swap/`).

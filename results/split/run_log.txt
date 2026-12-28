@@ -1,0 +1,16 @@
+start   2026-12-28T13:28:29+01:00
+end     2026-12-28T13:38:37+01:00
+items 550 = 50 prompts x 11 layers
+fully linearised network against y0 + alpha*s, worst relative difference: 5.68e-05
+median curvature share (and median alpha_lin if only this kind is nonlinear):
+  layer  0: layer_norm +0.02 (0.242), attention -0.00 (0.156), mlp +0.98 (0.029), sum of shares 1.001
+  layer  1: layer_norm +0.04 (0.412), attention +0.02 (0.242), mlp +0.97 (0.049), sum of shares 1.002
+  layer  2: layer_norm +0.03 (0.289), attention +0.04 (0.119), mlp +0.89 (0.059), sum of shares 1.000
+  layer  3: layer_norm +0.10 (0.412), attention -0.17 (0.203), mlp +1.05 (0.049), sum of shares 1.001
+  layer  4: layer_norm +0.08 (0.412), attention -0.06 (0.289), mlp +1.02 (0.035), sum of shares 0.999
+  layer  5: layer_norm +0.04 (0.492), attention -0.06 (0.317), mlp +1.02 (0.032), sum of shares 0.998
+  layer  6: layer_norm -0.02 (0.588), attention -0.03 (0.203), mlp +1.04 (0.010), sum of shares 0.997
+  layer  7: layer_norm +0.01 (0.346), attention -0.01 (0.412), mlp +0.99 (0.020), sum of shares 0.997
+  layer  8: layer_norm +0.06 (0.412), attention -0.07 (0.452), mlp +1.01 (0.035), sum of shares 0.998
+  layer  9: layer_norm +0.14 (0.412), attention -0.02 (0.346), mlp +0.88 (0.070), sum of shares 0.998
+  layer 10: layer_norm +0.19 (0.492), attention -0.06 (0.588), mlp +0.88 (0.119), sum of shares 0.995

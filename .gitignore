@@ -1,3 +1,6 @@
-smoke/
 __pycache__/
 *-session.txt
+implementation-notes.md
+email-draft.md
+smoke/
+smoke_split/

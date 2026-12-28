@@ -1,6 +1,6 @@
 # The mathematics of the steering test
 
-This note states what `steering_test.py` computes. Sections 1 to 6 define the quantities exactly as the script uses them. Sections 7 and 8 are leading-order estimates and a toy model; they explain what to expect and are not used by the script. Sections 1 to 8 were written before the results of the full run were read. Sections 9 to 11 were added on 2026-12-28, after the run: they say what the formula for $s$ can be decomposed into, state one hypothesis about the result, and define a second experiment. When they were written, nothing in them had been computed. Section 12, added later the same day, states what the run over all 12 layers showed for sections 7 to 9; the numbers and plots are in `analysis.ipynb`. Sections 10 and 11 are still uncomputed.
+This note states what the scripts compute and what the runs showed. Sections 1 to 6 define the quantities of `steering_test.py` exactly as the script uses them. Sections 7 and 8 are a leading-order estimate and a closed form for the last layer. Sections 1 to 8 were written before the results of the pre-registered run were read. Sections 9 to 12 were written afterwards and are post-hoc: decompositions of the slope (9), the source of the nonlinearity (10), the token-swap test (11), and a summary of what linear response predicts (12). The scripts are in `scripts/`, their outputs in `results/`, and the plots in `notebooks/analysis.ipynb` and `notebooks/analysis_swap.ipynb`.
 
 ## 1. The steered model
 
@@ -190,9 +190,9 @@ What the toy model says:
 
 This toy model leaves out block 11 for a steer at layer 10, and all later blocks for earlier layers, including the effect of the steer at other positions through attention. It gives the best case, and it is the reason I expected $\rho$ to be larger at late layers.
 
-## 9. What the formula for $s$ can be decomposed into (not yet computed)
+## 9. Decompositions of the slope
 
-$s = \langle G, \mathbf{1}_T d^\top \rangle$ is not a closed form. $G$ depends on the prompt through the attention patterns, the MLP gates and the layer-norm scales, in the same way that $\Phi$ in the circuit depends on the fixed point. Given the operating point, $s$ splits in three ways.
+$s = \langle G, \mathbf{1}_T d^\top \rangle$ is not a closed form. $G$ depends on the prompt through the attention patterns, the MLP gates and the layer-norm scales, in the same way that $\Phi$ in the circuit depends on the fixed point. Given the operating point, $s$ splits in three ways. The numbers are medians over the 50 items of a layer, from the run over all 12 layers (`results/all_layers/`).
 
 ### 9.1 By position
 
@@ -202,7 +202,7 @@ $$
 s = \sum_{t=1}^{T} s_t, \qquad s_t = g_t \cdot d .
 $$
 
-$s_t$ is the part of the effect that enters at position $t$. The last position reaches the readout directly. Every earlier position reaches it only through the attention of later blocks. The backward pass already yields all $g_t$; the script sums them.
+$s_t$ is the part of the effect that enters at position $t$. The last position reaches the readout directly. Every earlier position reaches it only through the attention of later blocks.
 
 ### 9.2 By direction
 
@@ -212,9 +212,11 @@ $$
 s = \hat g \cdot d = \lVert \hat g \rVert\, \lVert d \rVert\, \eta, \qquad \eta = \cos(\hat g, d).
 $$
 
-For a fixed norm, the steer with the largest linear effect is $d \propto \hat g$. The efficiency $\eta$ says how much of that maximum the mean-difference vector achieves. A steer orthogonal to $\hat g$ has no linear effect at all, and its whole response is nonlinear.
+For a fixed norm, the steer with the largest linear effect is $d \propto \hat g$. The alignment $\eta$ says how much of that maximum the mean-difference vector achieves. The flip strength that linear theory predicts is inversely proportional to it:
 
-For all logits at once, the Jacobian is a matrix $J \in \mathbb{R}^{V \times D}$ per position, and the linear response is $\alpha J d$. Its singular vectors are the directions the output is most sensitive to. They play the role of the response modes of the circuit matrix, and the components of $J d$ outside the target readout are the linear prediction of the off-target effects.
+$$
+\alpha_{\text{flip}}^{\text{lin}} = \frac{|y_0|}{|s|} = \frac{|y_0|}{\lVert \hat g \rVert\, \bar r_\ell\, |\eta|} .
+$$
 
 ### 9.3 By path
 
@@ -222,20 +224,30 @@ Expanding the product of section 3, the term that takes the identity in every fa
 
 $$
 s = s_{\text{direct}} + s_{\text{indirect}}, \qquad
-s_{\text{direct}} = \frac{\partial y}{\partial h_{L-1,T}} \cdot d .
+s_{\text{direct}} = \frac{\partial y}{\partial h_{L-1,T}} \cdot d , \qquad \varphi = \frac{s_{\text{direct}}}{s} .
 $$
 
-$s_{\text{direct}}$ has the closed form of section 8, $s_{\text{direct}} = a - \kappa r\, y_0'$, with $r$, $\kappa$ and $a$ now taken relative to the final residual $h_{L-1,T}$ and not to the residual at the steered layer.
+$s_{\text{direct}}$ has the closed form of section 8, with $r$, $\kappa$ and $a$ taken relative to the final residual $h_{L-1,T}$. This is the counterpart of the series $\sum_{n \ge 0} (\Phi W)^n$ in the circuit: the $n = 0$ term is the feedforward gain, and the higher terms are the paths through the recurrent weights.
 
-This is the counterpart of the series $\sum_{n \ge 0} (\Phi W)^n$ in the circuit: the $n = 0$ term is the feedforward gain, and the higher terms are the paths through the recurrent weights.
+### 9.4 What the three give
 
-**Hypothesis H1 (to test).** Define $\varphi = s_{\text{direct}} / s$. Linear response reaches the flip strength where the direct path dominates. In numbers: $\varphi$ is close to 1 at layer 10 and falls at earlier layers, and across items $\rho$ increases with $\varphi$. The hypothesis is wrong if $\varphi$ is similar across layers, or if $\rho$ does not depend on it.
+| Layer | $\varphi$ (direct-path share) | last-position share | $\cos(\hat g, v)$ | $\lvert s \rvert$ |
+|---|---|---|---|---|
+| 0 to 5 | 0.23 to 0.42 | 0.19 to 0.73 | 0.03 to 0.13 | 1.1 to 6.8 |
+| 6 | 0.34 | 0.50 | 0.19 | 11 |
+| 7 | 0.27 | 0.51 | 0.40 | 23 |
+| 8 | 0.49 | 0.64 | 0.38 | 20 |
+| 9 | 0.71 | 0.78 | 0.35 | 19 |
+| 10 | 0.99 | 0.90 | 0.31 | 20 |
+| 11 | 1 | 1 | 0.34 | 35 |
 
-**Result: H1 is not supported** (section 12.3).
+The alignment jumps from 0.19 at layer 6 to 0.40 at layer 7. From there on the flip needs 2% to 5% of the residual norm, which is inside the range where linear response holds at any layer. Below layer 7 it needs 7% to 80%. Why the alignment jumps there is not explained.
 
-## 10. Where the curvature comes from (not yet computed)
+The direct-path share does not explain $\rho$. I had stated the hypothesis that linear response reaches the flip where $\varphi$ is close to 1, before computing $\varphi$. It is not supported: $\rho$ starts to rise at layer 7, where $\varphi$ is 0.27, and within a layer the rank correlation between $\rho$ and $\varphi$ lies between $-0.37$ and $+0.20$.
 
-The map $F_\ell$ would be exactly linear in $H_\ell$ if three things were held at their unsteered values: the attention patterns, the layer-norm scales, and the slopes of the MLP nonlinearity. These are the only sources of the remainder $R(\alpha)$.
+## 10. Where the nonlinearity comes from
+
+The map $F_\ell$ would be exactly linear in $H_\ell$ if three kinds of module were linear: the layer norms (both in every later block, and the final one), the attention modules, and the MLPs. These are the only sources of the remainder $R(\alpha)$.
 
 At second order the split is exact. The second derivative of a composition, $(f \circ g)'' = f''\,(g')^2 + f'\, g''$, contains the second derivative of one component at a time, with linear propagation before and after it. So
 
@@ -243,74 +255,87 @@ $$
 c = c_{\text{attention}} + c_{\text{layer norm}} + c_{\text{MLP}},
 $$
 
-where each term is the curvature that remains when the other two kinds of component are replaced by their linearisation. Beyond second order the three mix.
+where each term is the curvature that remains when the other two kinds are replaced by their linearisation. Beyond second order the three mix.
 
-This gives a way to ask which nonlinearity breaks linear response at layer 6, where the result is worse than at layer 4 and I have no explanation. In the toy model of section 8, $c$ is all layer norm.
+### 10.1 Measurement (`nonlinearity_split.py`)
 
-## 11. A second perturbation: swapping two tokens (planned, not run)
-
-### 11.1 The perturbation
-
-Let tokens $a$ and $b$ sit at positions $i < j$, with token embeddings $e_a, e_b$. Position embeddings are added separately and do not change. Swapping the two tokens changes the embedding input $E \in \mathbb{R}^{T \times D}$ by
+A module $f$ with unsteered input $x_0$ is linearised by replacing it with
 
 $$
-\Delta E = (\delta_i - \delta_j)\,(e_b - e_a)^\top ,
+f_{\text{lin}}(x) = f(x_0) + J_f(x_0)\,(x - x_0),
 $$
 
-where $\delta_t$ is the unit vector of position $t$. Compare with the steer $\mathbf{1}_T d^\top$:
+where the product with the Jacobian is taken by a finite difference, $J_f\,\delta \approx \big(f(x_0 + \epsilon\,\delta) - f(x_0)\big)/\epsilon$ with $\epsilon = 10^{-6}$. Linearising a module leaves the slope $s$ unchanged, which freezing it (for example, fixing the attention pattern) would not.
 
-| | Steer | Swap |
+Running the steered model with one kind nonlinear and the other two linearised gives the remainder $R_X(\alpha)$ of that kind alone, and $c_X / c = R_X(\alpha)/R(\alpha)$ at the smallest strength. With all three linearised the readout equals $y_0 + \alpha s$ to a relative $6 \times 10^{-5}$, and the three shares add up to 1 in the median of every layer (0.995 to 1.002).
+
+### 10.2 Result for the steer
+
+Medians over 50 items, layers 0 to 10:
+
+| Kind left nonlinear | Share of $c$ | Linear theory would hold up to |
 |---|---|---|
-| Where | output of block $\ell$ | embedding input, before block 0 |
-| Positions | all, same sign | two, opposite signs |
-| Strength | free, $\alpha \in [0.01, 10]$ | only $\alpha = 1$ is a real sentence |
-| Size | $\alpha$ times the residual norm | about the norm of a token embedding, at two positions |
+| MLP | 0.88 to 1.05 | 0.010 to 0.12, the same as the real model at every layer |
+| layer norm | −0.02 to +0.19 | 0.24 to 0.59 |
+| attention | −0.17 to +0.04 | 0.12 to 0.59 |
 
-### 11.2 Linear prediction
+So $c \approx c_{\text{MLP}}$ at every layer. The largest layer-norm shares are at layers 9 and 10 (0.14 and 0.19), in line with section 8, where the layer norm is all that is left.
 
-With $g_t = \partial y / \partial e_t$ the gradient of the readout with respect to the embedding at position $t$,
-
-$$
-\Delta y_{\text{pred}} = (g_i - g_j) \cdot (e_b - e_a).
-$$
-
-The prediction vanishes if the model is equally sensitive to the direction $e_b - e_a$ at both positions. The path $E + \alpha\, \Delta E$ for $\alpha \in [0, 1]$ interpolates between the two sentences, so $\alpha_{\text{lin}}$ is defined as in section 4, and the question is whether $\alpha_{\text{lin}} \ge 1$.
-
-### 11.3 Separating size from interaction
-
-A swap is two replacements at once. Let $y_i$ be the readout with only position $i$ replaced ($a \to b$), $y_j$ with only position $j$ replaced ($b \to a$), and $y_{ij}$ with both. Any additive theory, linear response included, predicts $y_{ij} - y_0 = (y_i - y_0) + (y_j - y_0)$. The interaction is what is left:
+In circuit terms, the MLP is the one place where the network has a rate nonlinearity $\phi$, and the steer shifts its operating point: $\Phi = \mathrm{diag}(\phi')$ is no longer the one the Jacobian was computed with. The curvature is
 
 $$
-I_{ij} = y_{ij} - y_i - y_j + y_0 .
+c_{\text{MLP}} = \sum_{k > \ell} \sum_{t,\, i} \frac{\partial y}{\partial m_{k,t,i}}\; \phi''(z_{k,t,i})\, \big(\dot z_{k,t,i}\big)^2 ,
 $$
 
-At leading order it is the cross-position curvature,
+a sum over later blocks $k$, positions $t$ and hidden units $i$, with $z$ the pre-activation, $m = \phi(z)$, and $\dot z$ its first-order change per unit strength. This sum has not been evaluated term by term, so it is not known which blocks or units dominate, or why layer 6 has the largest curvature.
+
+The model with only the MLPs nonlinear also follows the real one beyond the linear range: it is within 2% to 7% of the real change at $\alpha = 0.1$ at every layer, and it reproduces whether the output flips by $\alpha = 1$ for 94% to 100% of the items at layers 0 to 2 and 5 to 10.
+
+## 11. A second perturbation: swapping two tokens
+
+### 11.1 The test (`swap_test.py`)
+
+50 sentences of the form "Today Mary gave the book to John. The book now belongs to", with readout $y = \mathrm{logit}(\text{expected name}) - \mathrm{logit}(\text{other name})$ and single-token names. For the original sentence $x$ and the sentence with the two names swapped, $x'$, the swap is applied at layer $L$ as the change it induces there:
 
 $$
-I_{ij} \approx \Delta_i^\top \frac{\partial^2 y}{\partial e_i\, \partial e_j}\, \Delta_j,
-\qquad \Delta_i = e_b - e_a, \quad \Delta_j = e_a - e_b .
+\Delta H_L = H_L(x') - H_L(x), \qquad
+y(\alpha) = F_L\big(H_L(x) + \alpha\, \Delta H_L\big), \qquad
+\Delta y_{\text{pred}} = \alpha\, \langle G_L, \Delta H_L \rangle .
 $$
 
-So there are two separate ways for linear response to fail on a swap:
+$y(1)$ is exactly the readout of $x'$, so the error of the prediction at $\alpha = 1$ says how well the linearised blocks after $L$ reproduce the real change. Compared with the steer $\mathbf{1}_T d^\top$, the perturbation is not the same at all positions, and only $\alpha = 1$ is a real sentence.
 
-1. Each single replacement is already too large (the size effect).
-2. The two replacements interact (the term $I_{ij}$).
+### 11.2 Result: the size of the change at each position decides
 
-The size of the perturbation does not depend on $j - i$. The number of tokens between $a$ and $b$ can therefore act only through $g_i - g_j$ in the linear term and through $I_{ij}$. Its dependence on $j - i$ is the measurable form of the question whether distance matters.
+The median error at the full swap is 122% to 190% at layers 0 to 10 and 1.6% at layer 11.
 
-### 11.4 Design
+$\Delta H_L$ has two parts of very different size, and the prediction splits with them, $\langle G_L, \Delta H_L\rangle = g_T \cdot \Delta h_{L,T} + \sum_{t<T} g_t \cdot \Delta h_{L,t}$:
 
-Prompts of the form "Mary gave the book to John. The book now belongs to", with readout $y = \mathrm{logit}(\text{" John"}) - \mathrm{logit}(\text{" Mary"})$ and single-token names. Swapping the two names should flip the sign of $y$ by construction, so the swap at $\alpha = 1$ is itself the point where the perturbation takes effect. Templates with different numbers of tokens between the names give the dependence on $j - i$.
+| Part of $\Delta H_L$ | Size $\lVert \Delta h \rVert / \lVert h \rVert$ | Median error of linear theory at $\alpha = 1$ |
+|---|---|---|
+| last token $T$ | 0.005 (layer 0) to 0.10 (layer 9) | 1% to 13%, at every layer |
+| the two swapped tokens | 0.33 to 0.77, at every layer | above 100%, at every layer |
 
-Per item: $y_0$, $y_i$, $y_j$, $y_{ij}$, the linear prediction, the relative error at $\alpha = 1$, $\alpha_{\text{lin}}$ along the interpolation, and $I_{ij}$.
+Up to layer 7 the readout changes only through the swapped tokens, and at layer 11 only through the last token. The bound found in the steering test, about a tenth of the residual norm, applies per position, and a changed token is a large change at its own position at every layer. At layers 7 to 10 the last-token part is itself at the edge of the range (5% to 10% of the norm), and only 42% to 64% of the items are within 10% there.
 
-### 11.5 Expectation, before any run
+### 11.3 Which kind of module limits the swap (`swap_split.py`)
 
-In the steering test, linear response broke at a median $\alpha$ of 0.01 to 0.05 at layers 2 to 6. A swap is a perturbation of relative size about 1 at the earliest possible layer. I therefore expect $\alpha_{\text{lin}}$ well below 1 for most items, with the linear prediction getting the sign of the change right at best. This is an extrapolation from the first experiment and has to be fixed as a number before the swap experiment runs.
+The split of section 10.1, with the modules linearised around the original sentence. Median relative error at the full swap:
 
-## 12. What the run over all layers showed (post-hoc)
+| Kind left nonlinear | Layers 0 to 6 | Layer 7 | Layer 8 | Layer 9 | Layer 10 |
+|---|---|---|---|---|---|
+| none (full linear theory) | 1.22 to 1.77 | 1.63 | 1.90 | 1.86 | 1.37 |
+| MLP | 1.28 to 1.62 | 1.74 | 1.75 | 2.08 | 1.37 |
+| layer norm | 1.57 to 1.80 | 1.59 | 1.96 | 2.31 | 1.42 |
+| attention | 1.04 to 1.89 | 0.70 | 0.56 | 0.48 | 0.13 |
 
-600 items, 50 prompts × 12 layers, in `results_all_layers/`. All numbers are medians over the 50 items of a layer unless stated. None of this was predicted in advance, except H1.
+For the swap the nonlinearity that matters is in attention, and for the steer it is in the MLPs. A steer adds the same small vector at every position, which leaves attention patterns almost unchanged and shifts the operating point of the GELU. A swap exchanges the content of two positions, and the last token has to attend to a different one, which a first-order expansion of attention around the original sentence does not give. Even with attention kept, only 36% of the sentences are within 10% at layer 10.
+
+Limits: GPT-2 small does the task for 23 of the 50 sentences, and the readout changes by a median of 0.79 logits.
+
+## 12. What linear response predicts, and what it does not
+
+600 items, 50 prompts × 12 layers, in `results/all_layers/`. Medians over the 50 items of a layer. The 250 pre-registered items (layers 2, 4, 6, 8, 10) are contained unchanged.
 
 ### 12.1 The two strengths
 
@@ -321,13 +346,13 @@ In the steering test, linear response broke at a median $\alpha$ of 0.01 to 0.05
 | 10 | 0.10 | 0.04 | 2.4 |
 | 11 | 0.49 | 0.02 | 22 |
 
-Linear response stops at a similar strength at layers 0 to 9. The layers differ in where the output flips.
+Linear response stops at a similar strength at layers 0 to 9. The layers differ in where the output flips, and that is set by the alignment of section 9.2.
 
-### 12.2 The estimate of section 7
+### 12.2 The estimate of section 7 and the closed form of section 8
 
-From layer 7 on, the relative error of every item grows in proportion to $\alpha$, as a second-order remainder should. The estimate $\rho \approx 2\tau / N$, with no fitted parameter, is within a factor of 2 of the measured $\rho$ for 74% to 92% of the items at layers 7 to 10. At layers 0 to 6 it holds for 20% to 56%.
+From layer 7 on, the relative error of every item grows in proportion to $\alpha$, as a second-order remainder should. The estimate of section 7, with no fitted parameter, is within a factor of 2 of the measured $\rho$ for 74% to 92% of the items at layers 7 to 10, and for 20% to 56% at layers 0 to 6.
 
-At layer 11 it fails for every item, and the closed form of section 8 says why. With $\kappa \approx 0$ (measured: $-0.006$) the expansion is
+At layer 11 the closed form of section 8 is exact (largest difference from the measured curves $6.5 \times 10^{-13}$, `check_last_layer.py`). With $\kappa \approx 0$ (measured: $-0.006$) its expansion is
 
 $$
 \Delta y = \alpha\, a \;-\; \tfrac{1}{2}\, y_0'\, r^2 \alpha^2 \;-\; \tfrac{1}{2}\, a\, r^2 \alpha^3 + \dots,
@@ -341,43 +366,28 @@ $$
 \alpha_{\text{lin}} \approx \frac{\sqrt{2\tau}}{r} = \frac{0.447}{1.06} = 0.42 ,
 $$
 
-the same for every item. The measured median is 0.49, the next grid value above 0.42. So at layer 11 the limit of linear response is set by the growth of the norm under the final layer norm, and does not depend on the prompt.
+the same for every item. The measured median is 0.49, the next grid value above 0.42. At layer 11 the limit of linear response is set by the growth of the norm under the final layer norm and does not depend on the prompt.
 
-### 12.3 The decompositions of section 9
+### 12.3 Predicting the flip
 
-| Layer | $\varphi$ (direct-path share) | last-position share | $\cos(\hat g, v)$ | $\lvert s \rvert$ |
-|---|---|---|---|---|
-| 0 to 5 | 0.23 to 0.42 | 0.19 to 0.73 | 0.03 to 0.13 | 1.1 to 6.8 |
-| 6 | 0.34 | 0.50 | 0.19 | 11 |
-| 7 | 0.27 | 0.51 | 0.40 | 23 |
-| 8 | 0.49 | 0.64 | 0.38 | 20 |
-| 9 | 0.71 | 0.78 | 0.35 | 19 |
-| 10 | 0.99 | 0.90 | 0.31 | 20 |
-| 11 | 1 | 1 | 0.34 | 35 |
+- **Linear, $|y_0|/|s|$:** within a factor of 2 for 86% to 100% of the items at layers 7 to 11, and for 34% to 56% at layers 0 to 6. When it is wrong, the output flips later than predicted or never.
+- **Quadratic (root of $y_0 + s\alpha + \tfrac12 c\alpha^2$):** no better where linear works, and at layers 1 to 7 it predicts "no flip" for 9 to 27 items that do flip.
+- **Direct path (the closed form of section 8 applied at any layer):** exact at layer 11 and within a factor of 2 for all items at layers 9 and 10, but for only 8% to 52% at layers 0 to 8.
 
-**H1 is not supported.** $\rho$ starts to rise at layer 7, where $\varphi$ is 0.27, as low as at the early layers. Within a layer, the rank correlation between $\rho$ and $\varphi$ lies between $-0.37$ and $+0.20$.
+### 12.4 Summary
 
-**What changes at layer 7 is the alignment.** Section 9.2 gives $s = \lVert \hat g \rVert\, \lVert d \rVert\, \eta$, so the flip strength that linear theory predicts is
-
-$$
-\alpha_{\text{flip}}^{\text{lin}} = \frac{|y_0|}{|s|} = \frac{|y_0|}{\lVert \hat g \rVert\, \bar r_\ell\, |\eta|} .
-$$
-
-It is inversely proportional to the alignment $\eta$ between the steer and the gradient of the readout. That alignment jumps from 0.19 at layer 6 to 0.40 at layer 7. From there on the flip needs 2% to 5% of the residual norm, which is inside the range where linear response holds at any layer. Below layer 7 it needs 7% to 80%, which is outside it. Layer 6 is the borderline case: its predicted flip strength (0.067) is not far above that of the late layers, but its curvature is the largest of all layers, so linear response already stops at 0.012. This is an observation on one concept and one readout. Why the alignment jumps there is not explained.
-
-### 12.4 Predicting the flip
-
-- **Linear, $|y_0|/|s|$:** within a factor of 2 for 86% to 100% of the items at layers 7 to 11, and for 34% to 56% at layers 0 to 6. At any layer it is right for nearly every item when it predicts a flip below 0.03. When it is wrong, the output flips later than predicted or never.
-- **Quadratic (root of $y_0 + s\alpha + \tfrac12 c\alpha^2$):** no better where linear works, and at layers 1 to 7 it predicts "no flip" for 9 to 27 items that do flip. The second-order term alone overcorrects.
-- **Direct path (the closed form of section 8 applied at any layer):** exact at layer 11 and within a factor of 2 for all items at layers 9 and 10, but for only 8% to 52% at layers 0 to 8, where it is already more than 10% off at $\alpha = 0.01$. Keeping the full nonlinearity of one path is worse than linearising all paths.
+1. Linear response predicts the effect of a perturbation of the residual stream up to about 1% to 10% of the residual norm, at every layer and for both perturbations (steer, and the last-token part of a swap).
+2. Whether that range reaches the point where the output flips depends on the alignment of the steer with the gradient of the readout. For this steering vector it does from layer 9 on.
+3. Beyond that range the first nonlinearity to matter is the MLPs for a steer and attention for a token swap. No single kind of module can be linearised for both.
+4. A changed token is a change of 33% to 77% of the residual norm at its position at every layer, outside the range of linear response.
 
 ### 12.5 Open
 
 - At layers 0 to 6 a steer towards negative does 6 to 60 times worse than a steer towards positive, and every item that never flips is steered towards negative. At layer 6 this is the whole of the dip ($\rho$ = 0.005 against 0.29). The two directions also differ in $|y_0|$ (1.05 against 0.43), which accounts for a factor of about 2 only.
-- The curvature split of section 10 would say which nonlinearity turns the response back in that direction.
+- Which blocks' MLPs carry the curvature (the sum of section 10.2), and why the alignment jumps at layer 7.
 
-## 13. What the test does not cover
+## 13. What the tests do not cover
 
 - Stability: there is no fixed point in depth, so the eigenvalue part of the circuit calculation has no counterpart here.
-- Off-target effects: only one readout is measured.
+- Off-target effects: only one readout is measured, not the full output distribution.
 - Other concepts, readout tokens, models, and injection at a single position.
