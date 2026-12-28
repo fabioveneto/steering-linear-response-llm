@@ -2,6 +2,8 @@
 
 In a recurrent rate circuit, the Jacobian at the operating point predicts the response to a small input. This repository tests whether the same calculation predicts how much a steering vector changes the output of a language model, up to the strength at which the steering takes effect.
 
+**Which part of the network limits the linear prediction depends on the perturbation.** For a steering vector, which adds the same small vector at every position, the MLPs produce 88% to 105% of the second-order error at every layer. For a swap of two tokens, the attention is the part that has to stay nonlinear. No single kind of module can be linearised for both.
+
 ## The test
 
 A steering vector for sentiment is added to the residual stream of GPT-2 small at one layer, with strength α in units of the size of the residual stream. The readout is logit(" great") − logit(" terrible") at the last token. The Jacobian gives a linear prediction of the change in the readout, and the steered model gives the measured change. For each item (one prompt at one layer):
@@ -66,3 +68,22 @@ python scripts/swap_split.py                 # about 11 minutes
 ```
 
 `python scripts/steering_test.py` without an argument is the pre-registered mode. It requires a clean git tree and overwrites `results/pre_registered/`. The two split scripts read the results of the scripts listed before them. The notebooks read `results/` and do not load the model; open them with `notebooks/` as working folder.
+
+## Relation to earlier work
+
+What is already known, and how the results here relate to it:
+
+- **Attention is a known failure point of the linear approximation to activation patching.** [Kramár et al. 2024 (AtP*)](https://arxiv.org/abs/2403.00745) show that the gradient misses the effect of queries and keys when the attention softmax is saturated, and repair it by recomputing the softmax. [Edin et al. 2025 (GIM)](https://arxiv.org/abs/2505.17630) modify the backward pass through the softmax for the same reason. Both concern patching between a clean and a corrupted prompt, as the token swap here does. Neither measures how much of the error comes from attention, the MLPs and layer norm.
+- **Large patches are approximated badly.** [Nanda 2023](https://www.alignmentforum.org/posts/gtLLBhzQTG6nKTeCZ) reports that attribution patching works for small activations such as head outputs and badly for the whole residual stream, without a number. Here the limit is about a tenth of the residual norm, at each position separately.
+- **The error is second order.** [Zhang and Wang 2026](https://arxiv.org/abs/2606.09899) write the error of attribution patching as a Hessian term plus a cubic remainder and correct for it, for patching between prompts. They do not split it by kind of module and do not study steering vectors.
+- **Layer norm is not the main source.** [Baroni et al. 2025](https://arxiv.org/abs/2507.02559) remove layer norm from GPT-2 and find no improvement in attribution patching; they attribute the rest to other nonlinearities without saying which. Here layer norm accounts for at most 19% of the second-order error under steering.
+- **A steering vector can act through the MLP and leave attention patterns largely intact.** [Sinii et al. 2025](https://arxiv.org/abs/2509.06608) show this for a trained steering vector at the penultimate layer of Qwen2.5-Math-7B, and find a larger role of attention in Llama 3.1. This is the closest earlier result to the steering half of the finding here. It concerns which module carries the effect, not which one makes the response nonlinear.
+- **Freezing attention and normalisation is standard practice.** Attribution graphs ([Ameisen et al. 2025](https://transformer-circuits.pub/2025/attribution-graphs/methods.html)) and the detached Jacobian of [Golden 2025](https://arxiv.org/abs/2505.24293) freeze attention patterns and normalisation at their values for the prompt. Ameisen et al. state that the method then cannot explain effects that pass through a change of attention pattern. The steering result here supports the freezing for small additive perturbations, and the swap result shows the case where it fails.
+- **The first-order model of steering is usually assumed.** [Venkatesh and Kurapath 2026](https://arxiv.org/abs/2602.06801) state that the nonlinear residual is of second order in the strength and negligible for small strengths, and leave the nonlinear regime for future work. [Nettasinghe and Joseph 2026](https://arxiv.org/abs/2603.12541) compare Jacobian-based predictions with measured steering gains across depth. Neither reports the strength at which the linear prediction fails.
+
+What I did not find in any of these:
+
+1. **A measured split of the linearisation error by kind of module**, with two kinds replaced by their first-order expansion and the third left as it is.
+2. **The comparison of two perturbations in the same model**, with the MLPs limiting the linear prediction for a steer and the attention for a token swap.
+3. **The strength at which the linear prediction of a steer fails, in units of the residual norm and per layer**, and the observation that it hardly changes with depth while the strength needed to flip the output does.
+
